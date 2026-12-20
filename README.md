@@ -4,6 +4,6 @@ REDFLAG reads a job posting and decides whether it is a scam, and shows you why.
 
 Built for ForgeHacks in December 2026, inside their submission window on 20 December.
 
-Live: https://redflag-scam.surge.sh
+Live: https://engpotter1.github.io/redflag/
 
 `redflag.html` is the whole application, a single self-contained file.
