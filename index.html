@@ -152,9 +152,51 @@ textarea:focus{outline:2px solid rgba(226,69,43,.35);outline-offset:1px}
 .legend .lg{background:var(--cyan)}
 .sep-note{margin-top:12px;font-size:.74rem;color:#5c6367;border-left:2px solid var(--red);padding-left:10px}
 
+/* intro screen: the case file. A document is redacted in front of you, stamped, and the shutters part. */
+.casefile{position:fixed;inset:0;z-index:120;overflow:hidden;background:radial-gradient(130% 95% at 50% 38%,#151a1d 0%,#0a0d0f 72%)}
+.case-shutter{position:absolute;left:0;right:0;height:50.5%;background:#0b0e10;transition:transform .85s cubic-bezier(.7,0,.3,1);z-index:2}
+.case-shutter.top{top:0}
+.case-shutter.bottom{bottom:0}
+.casefile.gone .case-shutter.top{transform:translateY(-100%)}
+.casefile.gone .case-shutter.bottom{transform:translateY(100%)}
+.casefile.gone{pointer-events:none}
+.case-stage{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:22px;transition:opacity .35s}
+.casefile.gone .case-stage{opacity:0}
+.case-doc{position:relative;width:min(520px,88vw);background:#f3eee3;color:#14181a;border-radius:3px;padding:24px 24px 28px;box-shadow:0 30px 60px -30px rgba(0,0,0,.8);transform:translateY(14px);opacity:0;animation:docIn .6s .1s forwards}
+@keyframes docIn{to{transform:none;opacity:1}}
+.case-kicker{font-family:var(--mono);font-size:.58rem;letter-spacing:.16em;text-transform:uppercase;color:#8a7f6d}
+.case-line{margin-top:11px;font-family:var(--mono);font-size:.78rem;line-height:1.8;color:#2b3236}
+.case-meta{margin-top:12px;font-family:var(--mono);font-size:.54rem;letter-spacing:.12em;text-transform:uppercase;color:#b02c15}
+.redact{position:relative;display:inline-block;color:#2b3236}
+.redact::after{content:"";position:absolute;inset:-1px -2px;background:#14181a;transform:scaleX(0);transform-origin:left;animation:wipe .34s forwards}
+.redact:nth-of-type(1)::after{animation-delay:.55s}
+.redact:nth-of-type(2)::after{animation-delay:.85s}
+.redact:nth-of-type(3)::after{animation-delay:1.15s}
+.redact:nth-of-type(4)::after{animation-delay:1.45s}
+@keyframes wipe{to{transform:scaleX(1)}}
+.case-stamp{position:absolute;right:14px;bottom:12px;font-family:var(--mono);font-size:.9rem;letter-spacing:.22em;text-transform:uppercase;color:#e2452b;border:2px solid #e2452b;border-radius:3px;padding:3px 10px;opacity:0;transform:rotate(-9deg) scale(1.5);animation:stampIn .3s 1.75s forwards}
+@keyframes stampIn{60%{opacity:1;transform:rotate(-9deg) scale(.96)}100%{opacity:1;transform:rotate(-9deg) scale(1)}}
+.case-open{position:relative;z-index:4;background:none;border:1px solid rgba(239,233,221,.34);color:rgba(239,233,221,.85);font-family:var(--mono);font-size:.6rem;letter-spacing:.16em;text-transform:uppercase;padding:9px 16px;border-radius:3px;opacity:0;animation:docIn .5s 2.1s forwards}
+.case-open:hover{border-color:#e2452b;color:#e2452b}
+@media(max-width:520px){.case-doc{padding:18px;width:90vw}.case-line{font-size:.7rem;line-height:1.72}.case-stage{gap:18px}}
+
 </style>
 </head>
 <body>
+<div id="casefile" class="casefile" role="dialog" aria-label="Opening the case file">
+  <div class="case-shutter top"></div>
+  <div class="case-shutter bottom"></div>
+  <div class="case-stage">
+    <div class="case-doc">
+      <p class="case-kicker">case file 014 &middot; job posting &middot; unverified</p>
+      <p class="case-line"><span class="redact">Work from home personal assistant</span> 45 dollars per hour, <span class="redact">no experience required</span>.</p>
+      <p class="case-line">Send your <span class="redact">bank details</span> and a copy of your ID to start today. <span class="redact">Payment for training materials</span> is required upfront.</p>
+      <p class="case-meta">six markers &middot; one ask for money</p>
+      <div class="case-stamp">flag</div>
+    </div>
+    <button id="openFile" class="case-open">open the file</button>
+  </div>
+</div>
 
 <header class="bar">
   <a class="mark" href="#top">
@@ -915,6 +957,23 @@ textarea:focus{outline:2px solid rgba(226,69,43,.35);outline-offset:1px}
       if(state.trained){ drawLoss(); renderEval(); }
     });
   }
+
+  /* ---------- intro screen: the case file ---------- */
+  (function caseFile(){
+    var el = document.getElementById('casefile');
+    if(!el) return;
+    var done = false;
+    function close(){
+      if(done) return; done = true;
+      el.classList.add('gone');
+      window.setTimeout(function(){ if(el && el.parentNode) el.parentNode.removeChild(el); }, 950);
+    }
+    var btn = document.getElementById('openFile');
+    if(btn) btn.addEventListener('click', close);
+    el.addEventListener('click', function(e){ if(e.target === el || e.target.className.indexOf('case-shutter') === 0) close(); });
+    document.addEventListener('keydown', function(e){ if(e.key === 'Escape' || e.key === 'Enter') close(); });
+    window.setTimeout(close, 3000);
+  })();
 
   /* ---------- boot ---------- */
   renderPatterns();
