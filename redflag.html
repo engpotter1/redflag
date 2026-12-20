@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REDFLAG — a job-scam detector you can watch train</title>
+<meta name="description" content="REDFLAG trains a logistic regression classifier on job postings in your browser: TF-IDF features, gradient descent with the loss drawn live, a held-out split with a real confusion matrix, a threshold you set, and the words that moved each score.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230f1214'/%3E%3Cpath d='M9 22V6h10l4 4v12z' fill='none' stroke='%23e2452b' stroke-width='2'/%3E%3Cpath d='M12 13h8M12 17h5' stroke='%23efe9dd' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gloock&family=Archivo:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0f1214; --slate:#171c1f; --slate2:#1e2529; --bone:#efe9dd; --bone2:#f6f2e9;
+  --red:#e2452b; --cyan:#49c2c6; --grey:#8b9398; --line:rgba(239,233,221,.16); --line-dark:rgba(15,18,20,.16);
+  --display:"Gloock",Georgia,serif; --body:"Archivo",system-ui,sans-serif; --mono:"DM Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;max-width:100%;overflow-x:hidden}
+body{background:var(--bone);color:var(--ink);font-family:var(--body);font-weight:400;line-height:1.62;-webkit-font-smoothing:antialiased}
+h1,h2{margin:0;font-family:var(--display);font-weight:400;line-height:1.03;letter-spacing:-.01em}
+p{margin:0}a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:18px;padding:11px clamp(14px,4vw,34px);background:rgba(15,18,20,.96);color:var(--bone);border-bottom:1px solid rgba(239,233,221,.12)}
+.mark{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:.9rem;letter-spacing:.16em;text-transform:uppercase}
+.mark svg{color:var(--red)}
+.mark.small{font-size:.8rem;color:var(--bone)}
+.nav{display:flex;gap:16px;margin-left:auto;font-size:.78rem;color:rgba(239,233,221,.7)}
+.nav a{white-space:nowrap}
+.nav a:hover{color:var(--bone)}
+.tag{font-family:var(--mono);font-size:.6rem;letter-spacing:.12em;text-transform:uppercase;color:var(--red);border:1px solid rgba(226,69,43,.45);border-radius:20px;padding:4px 10px;white-space:nowrap}
+@media(max-width:900px){.tag{display:none}}
+@media(max-width:560px){.nav{gap:10px;font-size:.68rem}.mark{font-size:.78rem;letter-spacing:.1em}.bar{padding:9px 12px;gap:10px}}
+
+/* hero */
+.hero{position:relative;background:var(--ink);color:var(--bone);overflow:hidden;padding:0 0 clamp(26px,5vw,46px)}
+#field{position:absolute;inset:0;width:100%;height:100%;opacity:.55}
+.hero-in{position:relative;z-index:2;width:min(1180px,92vw);margin:0 auto;padding:clamp(46px,8vw,88px) 0 0}
+.kicker{font-family:var(--mono);font-size:.66rem;letter-spacing:.2em;text-transform:uppercase;color:var(--red)}
+h1{font-size:clamp(2rem,5.6vw,4.1rem);margin:16px 0 0;max-width:22ch}
+h1 em{font-style:normal;color:var(--red)}
+.lede{margin-top:18px;max-width:64ch;font-size:clamp(.92rem,1.4vw,1.02rem);color:rgba(239,233,221,.82);font-weight:300}
+.hero-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 18px;border-radius:4px;border:1px solid transparent;font-size:.82rem;font-weight:500;letter-spacing:.02em}
+.btn.solid{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.solid:hover{background:#f0553a}
+.btn.line{border-color:rgba(239,233,221,.34);color:var(--bone)}
+.btn.line:hover{border-color:var(--red);color:var(--red)}
+.btn.small{padding:8px 13px;font-size:.76rem}
+.sec .btn.line{border-color:var(--line-dark);color:var(--ink)}
+.sec .btn.line:hover{border-color:var(--red);color:var(--red)}
+.skip{background:none;border:none;font-family:var(--mono);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:rgba(239,233,221,.55);text-decoration:underline;padding:6px 2px}
+.skip:hover{color:var(--red)}
+
+.strip-wrap{position:relative;z-index:2;width:min(1180px,92vw);margin:clamp(26px,4vw,40px) auto 0}
+.strip{position:relative;display:grid;grid-template-columns:1fr;gap:10px;border-top:1px solid rgba(239,233,221,.14);padding-top:14px}
+@media(min-width:820px){.strip{grid-template-columns:repeat(3,1fr);gap:14px}}
+.post{position:relative;background:rgba(239,233,221,.045);border:1px solid rgba(239,233,221,.12);border-radius:3px;padding:13px 14px 34px;overflow:hidden;opacity:.35;transition:opacity .4s,border-color .4s}
+.post.scanned{opacity:1;border-color:rgba(239,233,221,.2)}
+.post-tag{font-family:var(--mono);font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;color:rgba(239,233,221,.45)}
+.post-body{margin-top:7px;font-size:.76rem;line-height:1.5;color:rgba(239,233,221,.78)}
+.post-body mark{background:none;color:var(--bone);box-shadow:inset 0 -1px 0 0 var(--red);padding-bottom:1px}
+.post[data-verdict="clear"] .post-body mark{box-shadow:inset 0 -1px 0 0 var(--cyan)}
+.stamp{position:absolute;right:11px;bottom:9px;font-family:var(--mono);font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;padding:2px 8px;border:1.5px solid currentColor;border-radius:2px;transform:rotate(-6deg) scale(.7);opacity:0;transition:opacity .3s,transform .3s}
+.post[data-verdict="flag"] .stamp{color:var(--red)}
+.post[data-verdict="clear"] .stamp{color:var(--cyan)}
+.post.scanned .stamp{opacity:1;transform:rotate(-6deg) scale(1)}
+.beam{position:absolute;top:0;bottom:0;left:0;width:2px;background:linear-gradient(180deg,transparent,var(--red),transparent);opacity:0;box-shadow:0 0 18px 4px rgba(226,69,43,.35);pointer-events:none}
+.beam.on{opacity:1;transition:left .55s cubic-bezier(.4,0,.2,1)}
+
+/* sections */
+.sec{width:min(1180px,92vw);margin:0 auto;padding:clamp(44px,6.5vw,78px) 0}
+.sec-head{max-width:70ch}
+.num{font-family:var(--mono);font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;color:var(--red)}
+.sec h2{font-size:clamp(1.5rem,3.2vw,2.4rem);margin:10px 0 0;max-width:24ch}
+.prose{margin-top:14px;color:#3c4145;font-size:.93rem}
+.panel{background:var(--bone2);border:1px solid var(--line-dark);border-radius:4px;padding:16px}
+.panel-head{display:flex;align-items:baseline;gap:10px;justify-content:space-between;font-family:var(--mono);font-size:.64rem;letter-spacing:.14em;text-transform:uppercase;color:#5c6367}
+.panel-head.sub{margin-top:18px;padding-top:12px;border-top:1px solid var(--line-dark)}
+.panel-foot{margin-top:12px;font-family:var(--mono);font-size:.62rem;color:#6b7276;line-height:1.7}
+.mono{font-family:var(--mono);font-size:.7rem;letter-spacing:0;color:var(--ink);text-transform:none}
+.corpus-grid,.train-grid,.eval-grid,.check-grid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:22px}
+@media(min-width:880px){
+  .corpus-grid{grid-template-columns:1fr 1fr}
+  .train-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+  .eval-grid{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
+  .check-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}
+.patterns{margin-top:12px}
+.prow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line-dark);font-size:.78rem}
+.prow:last-child{border-bottom:none}
+.pname{font-family:var(--mono);font-size:.72rem;color:var(--ink)}
+.pbar{display:flex;gap:2px;align-items:center}
+.pbar i{display:block;height:7px;border-radius:1px}
+.pbar .sc{background:var(--red)}
+.pbar .lg{background:var(--cyan)}
+.pval{font-family:var(--mono);font-size:.62rem;color:#6b7276;min-width:64px;text-align:right}
+.pair{display:grid;gap:10px;margin-top:12px}
+.pair article{border:1px solid var(--line-dark);border-radius:3px;padding:11px;background:#fff}
+.pair .cls{font-family:var(--mono);font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;display:inline-block;padding:1px 6px;border-radius:2px;margin-bottom:6px}
+.pair .cls.sc{background:rgba(226,69,43,.12);color:#b02c15}
+.pair .cls.lg{background:rgba(73,194,198,.16);color:#1f7477}
+.pair p{font-size:.76rem;line-height:1.55;color:#3c4145}
+.chart-panel canvas{width:100%;height:230px;display:block;margin-top:12px}
+.chart-foot{margin-top:8px;font-size:.62rem;color:#6b7276}
+.slider{display:block;margin-top:10px}
+.sl{display:flex;justify-content:space-between;font-family:var(--mono);font-size:.66rem;letter-spacing:.04em;color:#5c6367;text-transform:uppercase}
+.sl output{color:var(--red)}
+.slider input{width:100%;margin-top:6px;accent-color:var(--red)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line-dark);border:1px solid var(--line-dark);border-radius:3px;overflow:hidden;margin:14px 0 0}
+.facts div{background:#fff;padding:9px 10px}
+.facts dt{font-family:var(--mono);font-size:.54rem;letter-spacing:.1em;text-transform:uppercase;color:#6b7276}
+.facts dd{margin:2px 0 0;font-family:var(--mono);font-size:.92rem}
+.facts.big dd{font-size:1.25rem}
+.thr{width:100%;margin-top:14px;accent-color:var(--red)}
+.matrix{display:grid;grid-template-columns:auto 1fr 1fr;gap:1px;background:var(--line-dark);border:1px solid var(--line-dark);margin-top:16px;border-radius:3px;overflow:hidden}
+.matrix .cell{background:#fff;padding:10px 8px;text-align:center}
+.matrix .hdr{background:#f0ebdf;font-family:var(--mono);font-size:.54rem;letter-spacing:.08em;text-transform:uppercase;color:#5c6367}
+.matrix .num2{font-family:var(--mono);font-size:1.15rem}
+.matrix .cell.hit{background:rgba(73,194,198,.13)}
+.matrix .cell.miss{background:rgba(226,69,43,.11)}
+.matrix-note{margin-top:10px;font-size:.74rem;color:#5c6367}
+.calib-head{margin-top:16px;font-family:var(--mono);font-size:.58rem;letter-spacing:.12em;text-transform:uppercase;color:#5c6367}
+#calib{width:100%;height:120px;display:block;margin-top:8px}
+.calib-note{margin-top:8px;font-size:.72rem;color:#5c6367}
+textarea{width:100%;min-height:190px;resize:vertical;padding:12px;border:1px solid var(--line-dark);border-radius:3px;background:#fff;color:var(--ink);font-family:var(--mono);font-size:.78rem;line-height:1.6}
+textarea:focus{outline:2px solid rgba(226,69,43,.35);outline-offset:1px}
+.check-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.gauge{position:relative;height:12px;border-radius:2px;background:#e2dccd;margin-top:14px;overflow:hidden}
+.gauge-fill{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--cyan),#d8a13a,var(--red));transition:width .4s}
+.gauge-thr{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);left:50%}
+.verdict{margin-top:12px;font-family:var(--display);font-size:1.1rem;line-height:1.3}
+.contribs{margin-top:10px;display:grid;gap:6px}
+.crow{display:grid;grid-template-columns:1fr 92px auto;gap:8px;align-items:center;font-family:var(--mono);font-size:.7rem}
+.crow .cbar{height:8px;background:#e2dccd;border-radius:1px;position:relative;overflow:hidden}
+.crow .cbar i{position:absolute;top:0;bottom:0;left:50%;background:var(--red)}
+.crow .cbar i.neg{background:var(--cyan)}
+.crow .cw{text-align:right;color:#5c6367;font-size:.62rem}
+.muted{color:#6b7276;font-size:.76rem}
+.limits{margin-top:20px;padding:14px 16px;border-left:3px solid var(--red);background:rgba(226,69,43,.06);font-size:.8rem;color:#3c4145;max-width:88ch}
+.foot{background:var(--ink);color:rgba(239,233,221,.75);margin-top:clamp(30px,5vw,60px)}
+.foot-in{width:min(1180px,92vw);margin:0 auto;padding:26px 0;display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.foot p{font-size:.72rem;margin-top:8px;max-width:52ch;line-height:1.7}
+.toTop{font-family:var(--mono);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--red)}
+
+.chart-panel{display:flex;flex-direction:column}
+.chart-panel canvas{flex:1 1 auto;height:auto;min-height:240px}
+.train-grid{align-items:stretch}
+.legend{display:flex;gap:14px;margin-top:10px;font-family:var(--mono);font-size:.56rem;letter-spacing:.08em;text-transform:uppercase;color:#6b7276}
+.legend i{display:inline-block;width:10px;height:7px;border-radius:1px;margin-right:5px;vertical-align:middle}
+.legend .sc{background:var(--red)}
+.legend .lg{background:var(--cyan)}
+.sep-note{margin-top:12px;font-size:.74rem;color:#5c6367;border-left:2px solid var(--red);padding-left:10px}
+
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <a class="mark" href="#top">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 21V3h9l5 5v13z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 11h7M8 15h4" stroke="currentColor" stroke-width="1.4"/></svg>
+    <span>Redflag</span>
+  </a>
+  <nav class="nav" aria-label="Sections">
+    <a href="#corpus">Corpus</a><a href="#training">Training</a><a href="#evaluation">Evaluation</a><a href="#check">Check a posting</a>
+  </nav>
+  <span class="tag">ForgeHacks · AI + Cybersecurity</span>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <div class="hero-in">
+      <p class="kicker">A job posting that asks you to pay</p>
+      <h1>Scams read like jobs.<br><em>Until you look at the verbs.</em></h1>
+      <p class="lede">Job scams aimed at students ask for money, move the conversation to Telegram, and never name the company. REDFLAG learns those habits from a labelled corpus, in your browser, and shows its working: the loss while it trains, the confusion matrix on postings it never saw, and the words that pushed each verdict.</p>
+      <div class="hero-row">
+        <a class="btn solid" href="#check">Check a posting</a>
+        <a class="btn line" href="#training">Watch it train</a>
+        <button id="skipScan" class="skip">skip the scan</button>
+      </div>
+    </div>
+    <div class="strip-wrap">
+      <div class="strip" id="strip">
+        <article class="post" data-verdict="flag">
+          <p class="post-tag">posting 014</p>
+          <p class="post-body">Work from home personal assistant. 45 dollars per hour, <mark>no experience required</mark>. Send your <mark>bank details</mark> and a copy of your ID today. <mark>Payment for training materials</mark> is required upfront.</p>
+          <span class="stamp">flag</span>
+        </article>
+        <article class="post" data-verdict="flag">
+          <p class="post-tag">posting 027</p>
+          <p class="post-body">URGENT hiring data entry clerks. Earn 900 dollars weekly. Contact our recruiter on <mark>Telegram</mark>. A <mark>60 dollar registration fee</mark> is required before your first task is assigned.</p>
+          <span class="stamp">flag</span>
+        </article>
+        <article class="post" data-verdict="clear">
+          <p class="post-tag">posting 058</p>
+          <p class="post-body">Northwind Logistics is hiring a junior data analyst in Manchester. You will build weekly dashboards in SQL and Python. <mark>Salary is 28000 to 32000</mark>. Apply through our <mark>careers site</mark>; interviews are two stages.</p>
+          <span class="stamp">clear</span>
+        </article>
+        <span class="beam" id="beam" aria-hidden="true"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="corpus" class="sec">
+    <div class="sec-head">
+      <p class="num">01 / corpus</p>
+      <h2>Eighty postings, written for this page.</h2>
+      <p class="prose">There is no public corpus of job scams that is small enough to train on in a browser and honest enough to publish, so this one is hand-written. Forty scam postings built from the patterns that keep appearing in reported cases, and forty ordinary postings written the way real adverts are written. It is synthetic, it is small, and the page says so everywhere it matters. The frequencies below are counted from the corpus as it loads, not typed in.</p>
+    </div>
+    <div class="corpus-grid">
+      <div class="panel">
+        <div class="panel-head">Pattern frequency<span class="mono" id="corpusCount"></span></div>
+        <div id="patterns" class="patterns"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">A posting from each class</div>
+        <div class="pair" id="pair"></div>
+        <div class="panel-foot" id="pairNote"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="training" class="sec">
+    <div class="sec-head">
+      <p class="num">02 / training</p>
+      <h2>Logistic regression, by hand, in front of you.</h2>
+      <p class="prose">Each posting becomes a sparse vector of term frequencies, weighted by inverse document frequency and normalised. A single weight per term plus a bias is fitted by batch gradient descent with L2 regularisation. Nothing is pre-trained and nothing is downloaded: the curve below is drawn from this run, in this tab.</p>
+    </div>
+    <div class="train-grid">
+      <div class="panel chart-panel">
+        <div class="panel-head">Training loss<span class="mono" id="lossLabel">—</span></div>
+        <canvas id="loss" aria-label="Training loss against iteration"></canvas>
+        <div class="chart-foot"><span class="mono" id="lossFoot">—</span></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">The run</div>
+        <label class="slider"><span class="sl">Learning rate <output id="lrOut">0.60</output></span><input id="lr" type="range" min="0.05" max="1.5" step="0.05" value="0.6"></label>
+        <label class="slider"><span class="sl">L2 penalty <output id="l2Out">0.0020</output></span><input id="l2" type="range" min="0" max="0.02" step="0.001" value="0.002"></label>
+        <label class="slider"><span class="sl">Iterations <output id="itOut">600</output></span><input id="iters" type="range" min="50" max="1500" step="50" value="600"></label>
+        <button id="trainBtn" class="btn solid small">Train again</button>
+        <dl class="facts" id="trainFacts"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section id="evaluation" class="sec">
+    <div class="sec-head">
+      <p class="num">03 / evaluation</p>
+      <h2>Judged on postings it never saw.</h2>
+      <p class="prose">Twenty-five percent of the corpus is held out before training starts. The classifier only ever sees the other seventy-five. Everything below is computed on the held-out set at the threshold you choose, and the threshold is the honest part: lower it and you catch more scams while flagging more real jobs, raise it and the reverse.</p>
+    </div>
+    <div class="eval-grid">
+      <div class="panel">
+        <div class="panel-head">Threshold<span class="mono" id="thrLabel">0.50</span></div>
+        <input id="thr" class="thr" type="range" min="0.05" max="0.95" step="0.01" value="0.5" aria-label="Decision threshold">
+        <div class="matrix" id="matrix"></div>
+        <p class="matrix-note" id="matrixNote"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-head">Scores on the held-out set</div>
+        <dl class="facts big" id="evalFacts"></dl>
+        <p class="sep-note" id="sepNote"></p>
+        <div class="calib-head">Calibration: predicted against observed</div>
+        <canvas id="calib" aria-label="Calibration of predicted probability against observed frequency"></canvas>
+        <p class="calib-note" id="calibNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="check" class="sec">
+    <div class="sec-head">
+      <p class="num">04 / check</p>
+      <h2>Paste a posting. Watch the words move it.</h2>
+      <p class="prose">The text is vectorised with the same vocabulary and the same weights as the run above. The verdict is the model's probability at your threshold, and underneath it are the terms that moved the score most, with the size of their contribution.</p>
+    </div>
+    <div class="check-grid">
+      <div class="panel">
+        <label class="sr" for="input">Job posting text</label>
+        <textarea id="input" rows="9" spellcheck="false" placeholder="Paste the posting here…"></textarea>
+        <div class="check-actions">
+          <button id="checkBtn" class="btn solid small">Analyse</button>
+          <button id="sampleBtn" class="btn line small">Load a scam sample</button>
+          <button id="clearBtn" class="btn line small">Clear</button>
+        </div>
+      </div>
+      <div class="panel result">
+        <div class="panel-head">Verdict<span class="mono" id="probLabel">—</span></div>
+        <div class="gauge"><div class="gauge-fill" id="gaugeFill"></div><div class="gauge-thr" id="gaugeThr"></div></div>
+        <p class="verdict" id="verdict">Nothing analysed yet.</p>
+        <div class="panel-head sub">Terms that moved it</div>
+        <div id="contribs" class="contribs"><p class="muted">The contribution of each term appears here after a run.</p></div>
+      </div>
+    </div>
+    <p class="limits"><b>What this cannot do.</b> It is bag of words, so word order, tone and the sender's address mean nothing to it. It was trained on eighty postings written by one person, so it has learned that person's idea of a scam and not the world's. Real scams that avoid these patterns will pass, and real jobs that happen to mention a fee will fail. It is a demonstration of a method with its working shown, not a filter to rely on.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div>
+      <span class="mark small">REDFLAG</span>
+      <p>Built for ForgeHacks December 2026, AI + Cybersecurity track. Corpus, model and evaluation all run in this page; nothing is sent anywhere.</p>
+    </div>
+    <a href="#top" class="toTop">Back to the top</a>
+  </div>
+</footer>
+
+<script>
+(function(){
+'use strict';
+  var CORPUS = [
+    {y:1,t:"Work from home personal assistant needed. 45 dollars per hour, no experience required. Send your bank details and a copy of your ID to start today. Payment for your training materials is required upfront."},
+    {y:1,t:"URGENT hiring data entry clerks. Earn 900 dollars weekly working two hours a day. Contact our recruiter on Telegram to begin. A 60 dollar registration fee is required before your first task is assigned."},
+    {y:1,t:"We found your resume online and you are selected for a remote package handler role. Kindly message our hiring manager on WhatsApp. A refundable deposit of 120 dollars is needed for the equipment kit."},
+    {y:1,t:"Crypto community manager wanted. Daily pay in USDT. No interview needed. Buy the starter course for 99 dollars and we send you the posting templates and your first client list immediately."},
+    {y:1,t:"Hiring immediately payment processing agents. You will receive transfers into your personal bank account and forward ninety percent to our supplier, keeping ten percent as your fee. Start this week."},
+    {y:1,t:"Remote assistant to a busy executive. 1200 dollars weekly. You will buy gift cards for client rewards and send the codes to us for reimbursement. Serious applicants only, reply on WhatsApp now."},
+    {y:1,t:"Amazon product reviewer needed, part time, 50 dollars per review. No skills needed. Pay a small 35 dollar activation fee to unlock your reviewer account and start earning the same day."},
+    {y:1,t:"Congratulations, your profile was shortlisted for a data entry position at a multinational firm. To confirm your slot, send 200 dollars by gift card today. Seats are limited and the offer expires in two hours."},
+    {y:1,t:"Immediate opening for a courier. You keep every second parcel. All we need is your bank account number and online banking login so we can verify your identity and set up weekly payouts."},
+    {y:1,t:"Online assistant wanted to handle our company payments. We will send funds to your account, you withdraw cash and wire it onward. 300 dollars a week for one hour of work per day."},
+    {y:1,t:"Urgent: home based typist. Earn 25 dollars per page typed. No experience necessary. Send registration of 40 dollars through Western Union to receive the work files and the software licence."},
+    {y:1,t:"Part time online work. Earn 700 dollars weekly from your phone. Simply click links and confirm payments for our clients. Pay the 25 dollar membership to join our private Telegram group today."},
+    {y:1,t:"Our company is expanding and we need a remote payment agent. Receive client funds, deduct your commission, forward the rest. No interview, no experience, immediate start, contact us on Telegram."},
+    {y:1,t:"Earn 5000 dollars monthly from home. No interview, no experience, no skills. Just pay the 150 dollar onboarding pack and we will assign your first high paying clients within 24 hours."},
+    {y:1,t:"Personal shopper needed urgently. Buy electronics with our cheque, keep the change, ship the items to our warehouse address. Deposit the cheque into your own account today and keep 400 dollars."},
+    {y:1,t:"You have been selected for a work from home vacancy. Salary 3000 dollars monthly. To activate your employee portal, pay the 75 dollar background check fee to the account below before Friday."},
+    {y:1,t:"HR recruiter needed. Post our adverts on your social accounts and collect application fees from candidates, keeping half of every fee. Training is 90 dollars and is paid by you before you start."},
+    {y:1,t:"Data entry job, no experience, 40 dollars per hour, paid daily. Send your full name, address, bank details and a selfie holding your ID to our Gmail address to be enrolled immediately."},
+    {y:1,t:"Work from home and earn while you sleep. Our automated system pays you 200 dollars daily. Just deposit 100 dollars into your trading account and our AI does the rest. Message us on WhatsApp."},
+    {y:1,t:"Shipping coordinator wanted. Receive parcels at your home, repackage them and forward them using the labels we send. You keep 20 dollars per parcel. No questions asked and no interview required."},
+    {y:1,t:"Recruitment assistant needed immediately. You will collect registration fees from new applicants on behalf of our agency and keep 30 percent. No experience needed. Contact us on Telegram to start today."},
+    {y:1,t:"Typing job available. Earn 15 dollars for every page. No experience needed. Pay the 30 dollar software fee and we will send the first batch of documents to your email within the hour."},
+    {y:1,t:"Hello, I am a manager at a large logistics company and I need your help receiving payments. You keep ten percent of every transfer. Send your bank details and phone number to proceed immediately."},
+    {y:1,t:"Get paid to shop. We send you a cheque, you deposit it, keep 300 dollars and wire the rest to our supplier by money transfer. No experience required, start immediately, reply on WhatsApp."},
+    {y:1,t:"Online survey agent needed. 35 dollars per completed survey. Pay a one time 20 dollar registration to unlock premium surveys. Join our Telegram channel for your login details right now."},
+    {y:1,t:"Work from home opportunity. 2500 dollars per month guaranteed. No interview needed. We only ask for a 100 dollar refundable security deposit to cover the laptop we ship to your address."},
+    {y:1,t:"Customer support role, immediate start, 30 dollars per hour, paid weekly. To be considered send your bank account number and the three digit security code from the back of your card for verification."},
+    {y:1,t:"Urgent vacancy for a remote assistant. Daily tasks include receiving bank transfers and paying our suppliers. You keep 15 percent commission. No experience required. Message our director on WhatsApp."},
+    {y:1,t:"You are hired. Please confirm your position by purchasing a 200 dollar Apple gift card and sending us the code. This is a standard onboarding requirement for all new remote staff. Start today."},
+    {y:1,t:"Part time job for students. 800 dollars weekly. No experience needed. Just pay the 50 dollar training fee through our Telegram bot and your account will be activated within minutes."},
+    {y:1,t:"Remote data entry. 45 dollars an hour. No interview. Send your ID card photo, bank details and a 65 dollar processing fee to our Gmail address and start working from tomorrow morning."},
+    {y:1,t:"Earn money from home by processing refunds for our online store. You receive the funds and forward them minus your commission. Training provided for a small 55 dollar fee paid today."},
+    {y:1,t:"New recruits wanted for our overseas office. No experience required. Salary 4000 dollars per month. Kindly send the 180 dollar visa processing fee by money transfer and we will issue your contract."},
+    {y:1,t:"Personal assistant needed urgently. Buy items with the funds we transfer to you, keep 200 dollars from each purchase and send the goods to our partner. Contact us on Telegram today."},
+    {y:1,t:"Immediate start, work from home, 20 dollars per hour. All you need is a bank account and a phone. Pay the 15 dollar activation charge to our agent on WhatsApp and begin within the hour."},
+    {y:1,t:"We need someone to receive and forward payments on our behalf. You keep ten percent. No interview. Send your bank details, a copy of your passport and your phone number to start this week."},
+    {y:1,t:"Online tutor needed. 60 dollars per hour. No qualifications required. Pay the 45 dollar platform registration and we will match you with students within 24 hours. Contact us on Telegram."},
+    {y:1,t:"Warehouse job overseas. Free visa and free flight. Salary 3500 dollars monthly. Only a 250 dollar processing fee is required. Send the fee today and your documents by WhatsApp to secure your seat."},
+    {y:1,t:"Remote position available. You will manage our crypto wallet and forward funds to our partners. Keep five percent of every transaction. No experience needed. Message us on Telegram for onboarding."},
+    {y:1,t:"Final notice: your application is approved. To release your 1500 dollar signing bonus, pay the 95 dollar tax clearance fee to our account today. Reply to this Gmail address with the payment receipt."},
+    {y:0,t:"Northwind Logistics is hiring a junior data analyst in Manchester. You will build weekly dashboards in SQL and Python for our operations team. Salary is 28000 to 32000 depending on experience. Apply through our careers site; interviews are two stages."},
+    {y:0,t:"Bright Clinic seeks a part time receptionist for 20 hours per week, Tuesday to Friday. Experience with appointment booking is preferred. Send a CV and a short cover letter to careers at brightclinic dot example. We are an equal opportunity employer."},
+    {y:0,t:"Halton Council is recruiting a graduate transport planner. The role involves modelling peak hour flows and preparing reports for committee. Starting salary 31000 with a pension and 27 days holiday. Closing date 12 January. Apply via the council jobs portal."},
+    {y:0,t:"Meridian Books is looking for a bookseller for our York shop, 30 hours per week including Saturdays. Retail experience is welcome but training is provided. Pay is 12.40 per hour. Send your CV to the shop manager through our website contact form."},
+    {y:0,t:"Oakfield School is advertising for a teaching assistant in the early years team, term time only. The successful candidate will support small groups in phonics and reading. Salary follows the local authority scale. Full job description on the school vacancies page."},
+    {y:0,t:"We are hiring a backend engineer to join our payments team in Berlin. You will work in Go and Postgres, own services in production and take part in an on call rota. Salary 70000 to 85000 euros. Interviews are a screening call and a technical session."},
+    {y:0,t:"Riverside Pharmacy needs a part time counter assistant for 16 hours a week. Duties include dispensing support, stock rotation and customer service. Previous pharmacy experience is not required. Apply in store with a CV or email the manager at the address on our website."},
+    {y:0,t:"The city museum is recruiting a collections assistant on a 12 month fixed term contract. The role involves cataloguing and condition checking. A degree in a relevant subject is desirable. Salary 24500 pro rata. Application deadline 5 January via our recruitment portal."},
+    {y:0,t:"Greenfield Farm is looking for seasonal pickers from June to September. Pay is above the national minimum wage with accommodation available on site. You must be able to work outdoors in all weather. Apply by phone during office hours or through our website form."},
+    {y:0,t:"TechStart is hiring a junior frontend developer. You will work with React and TypeScript alongside two senior engineers, with code review and a structured first month. Salary 30000 to 36000. Apply with a CV and a link to something you have built."},
+    {y:0,t:"St Anne's Hospice is recruiting volunteer coordinators, 22 hours per week. You will schedule volunteers, keep records and support fundraising events. Experience in administration is essential. Salary 26000 pro rata plus pension. Closing date 9 January."},
+    {y:0,t:"We are looking for a shift supervisor for our bakery in Leeds. The role covers 4 shifts per week, including an early start at 5am. Food hygiene training is provided and paid. Salary 27500. Apply with a CV through the careers page on our website."},
+    {y:0,t:"Maple Legal is seeking a paralegal to support the conveyancing team. You will prepare documents, liaise with clients and manage deadlines. Previous office experience is required and legal experience is desirable. Salary 27000. Applications close on 15 January."},
+    {y:0,t:"Harbour Ferries needs a customer service advisor for the Portsmouth terminal, 35 hours per week across a rota. Full training is given over four weeks. Pay is 13.10 per hour plus unsocial hours allowance. Apply via the careers section of our website."},
+    {y:0,t:"Kelvin Analytics is hiring a data engineer on a permanent contract. The team maintains a warehouse in BigQuery and pipelines in Python. We ask for two years of relevant experience. Salary 45000 to 52000 with hybrid working. Interviews are remote."},
+    {y:0,t:"The national park authority is recruiting a ranger for the northern district. The post includes patrols, habitat work and visitor engagement. A driving licence is essential. Salary 29000. A full person specification is on our vacancies page and the closing date is 20 January."},
+    {y:0,t:"Fairview Dental is looking for a trainee dental nurse. You will work towards a recognised qualification while supporting the clinical team. Full training and study time are provided. Starting pay is 11.90 per hour. Send a CV to the practice manager."},
+    {y:0,t:"Bluebird Nursery is recruiting an early years practitioner for 32 hours per week. A level 3 childcare qualification is required. The role includes planning activities and keeping development records. Salary 24000 pro rata. Apply through the nursery website."},
+    {y:0,t:"We are recruiting an operations manager for our warehouse in Coventry. You will lead a team of 18 across two shifts and own the daily plan. Five years of warehouse leadership experience is required. Salary 42000 plus bonus. Apply with a CV and covering letter."},
+    {y:0,t:"The university library is hiring a digital resources librarian. The role covers licensing, discovery systems and staff training. A librarianship qualification is essential. Salary 34000 to 38000 on the national scale. Closing date 11 January, applications through the university portal."},
+    {y:0,t:"Pinewood Joinery is looking for a bench joiner with at least three years of experience. You will work from drawings on bespoke fitted furniture. Pay is 16 to 19 per hour depending on skill. Send a CV or call into the workshop during working hours."},
+    {y:0,t:"Solaris Energy is hiring a health and safety advisor for our northern sites. The role involves audits, incident investigation and toolbox talks. NEBOSH is required. Salary 38000 plus car allowance. Apply through our careers site; shortlisted candidates will be contacted within two weeks."},
+    {y:0,t:"We need a weekend sales assistant for our garden centre, 14 hours across Saturday and Sunday. No experience is necessary as full training is given. Pay is 11.75 per hour. Please apply in person with a CV or through the contact form on our website."},
+    {y:0,t:"Thames Water is recruiting an apprentice engineer for a three year programme. You will combine college study with site work and gain a recognised qualification. Entry requirements are five GCSEs including maths. Apply on the apprenticeship portal before 31 January."},
+    {y:0,t:"Lumen Studio is looking for a freelance illustrator for a six week project on a children's book. Please send a portfolio and your day rate. We will shortlist three illustrators and hold a short call to discuss the brief and the schedule."},
+    {y:0,t:"The district hospital is recruiting a medical secretary for the cardiology department. Duties include clinic scheduling, audio typing and patient enquiries. Experience in a healthcare setting is desirable. Salary 24000 pro rata. Apply through the NHS jobs site."},
+    {y:0,t:"Hollow Tree Cafe is hiring a barista for 25 hours per week. You will make coffee, serve customers and help with opening. Experience is preferred but we will train the right person. Pay is 12.20 per hour plus tips. Drop a CV in or email us via the website."},
+    {y:0,t:"Vector Insurance is recruiting a claims handler. You will manage a caseload, speak to customers by phone and work to service targets. Previous customer service experience is essential. Salary 26500 with study support. Apply with a CV through our careers page."},
+    {y:0,t:"Peak Outdoors is looking for a store manager for our new Bristol branch. You will recruit and lead a team of six and own the store's trading performance. Retail management experience is required. Salary 34000 plus performance bonus. Apply online."},
+    {y:0,t:"The council's planning department is advertising a planning officer post. You will assess applications, write reports and advise members. A planning qualification is required. Salary 33000 to 36000. The closing date is 18 January and interviews are in person."},
+    {y:0,t:"Sandpiper Care is recruiting support workers for adults with learning disabilities across day and night shifts. No experience is necessary and a full induction is provided. Pay is 12.50 per hour with enhanced weekend rates. Apply through our website or call the office."},
+    {y:0,t:"We are hiring a copywriter for our marketing team on a fixed term contract of nine months. You will write for web, email and print, working with the design team. Two years of experience is preferred. Salary 30000 pro rata. Send a CV and three writing samples."},
+    {y:0,t:"Northgate Motors needs a service advisor for our dealership. You will book customers in, explain work and handle invoices. Motor trade experience is desirable. Salary 27000 plus bonus. Apply through the careers page or in person at the reception desk."},
+    {y:0,t:"Bridgewater College is recruiting an IT technician to support staff and students across two sites. You will manage devices, tickets and the print estate. Experience with Windows and networking is required. Salary 25000 to 28000. Applications close 14 January."},
+    {y:0,t:"Fieldstone Architects is looking for an architectural technologist with Revit experience. The role covers technical design and coordination on residential projects. Salary is negotiable based on experience. Send a CV and portfolio to the email address listed on our website."},
+    {y:0,t:"City Farm is recruiting a part time bookkeeper for 12 hours per week. You will manage invoices, reconcile accounts and prepare monthly reports for the trustees. Experience with accounting software is required. Pay is 16 per hour. Apply via the charity's website."},
+    {y:0,t:"Orion Freight is hiring a customs clerk at our Liverpool office. You will prepare declarations and liaise with agents and customers. Knowledge of customs procedures is essential. Salary 28000 with a pension and 25 days holiday. Apply through our recruitment page."},
+    {y:0,t:"We are looking for a workshop assistant to support our bicycle repair team, 20 hours per week. You will prepare bikes, manage parts and help customers. Interest in cycling is essential and training is provided. Pay is 11.80 per hour. Apply by email through our website."},
+    {y:0,t:"Lakeside Hotel is recruiting a night porter for four nights per week. Duties include late check ins, security rounds and setting up breakfast. Previous hotel experience is desirable. Pay is 12.90 per hour plus night allowance. Apply to the duty manager by email."},
+    {y:0,t:"Redwood Primary is advertising a school business manager post. You will lead finance, HR and premises for a two form entry school. Experience of school finance is essential. Salary 42000 to 46000. Visits are welcome before the closing date of 22 January."}
+  ];
+
+  /* ---------- text to numbers ---------- */
+  var STOP = ('a about above after again against all am an and any are as at be because been before being below between both but by '
+    + 'can cannot could did do does doing down during each few for from further had has have having he her here hers herself him himself his '
+    + 'how i if in into is it its itself just me more most my myself no nor not now of off on once only or other our ours ourselves out over own '
+    + 'same she should so some such than that the their theirs them themselves then there these they this those through to too under until up very '
+    + 'was we were what when where which while who whom why will with you your yours yourself yourselves also may must shall upon within without per').split(' ');
+
+  function tokenize(text){
+    var raw = String(text).toLowerCase()
+      .replace(/[^a-z0-9\u00a0-\uffff]+/g,' ')
+      .split(' ')
+      .filter(function(w){ return w.length > 1; });
+    var out = [];
+    for(var i=0;i<raw.length;i++){
+      var w = raw[i];
+      if(STOP.indexOf(w) !== -1) continue;
+      if(/^[0-9]+$/.test(w)) w = '#num';
+      out.push(w);
+    }
+    return out;
+  }
+
+  function mulberry32(a){
+    return function(){
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function sigmoid(z){ return 1/(1+Math.exp(-z)); }
+
+  /* ---------- state ---------- */
+  var state = {
+    lr: 0.6, l2: 0.002, iters: 600, seed: 7,
+    trainIdx: [], testIdx: [], vocab: [], index: {}, idf: [],
+    Xtr: [], ytr: [], Xte: [], yte: [],
+    w: [], b: 0, loss: [], threshold: 0.5, trained: false, testP: []
+  };
+
+  function buildSplit(){
+    var rnd = mulberry32(state.seed);
+    var idx = CORPUS.map(function(_, i){ return i; });
+    for(var i=idx.length-1;i>0;i--){ var j = Math.floor(rnd()*(i+1)); var t = idx[i]; idx[i]=idx[j]; idx[j]=t; }
+    var nTest = Math.round(idx.length*0.25);
+    state.testIdx = idx.slice(0, nTest).sort(function(a,b){return a-b;});
+    state.trainIdx = idx.slice(nTest).sort(function(a,b){return a-b;});
+  }
+
+  function buildVocab(){
+    var df = {}, docs = [];
+    state.trainIdx.forEach(function(i){
+      var toks = tokenize(CORPUS[i].t), seen = {};
+      docs.push(toks);
+      toks.forEach(function(t){ if(!seen[t]){ seen[t]=1; df[t] = (df[t]||0)+1; } });
+    });
+    state.vocab = Object.keys(df).filter(function(t){ return df[t] >= 2; }).sort();
+    state.index = {};
+    state.vocab.forEach(function(t, i){ state.index[t] = i; });
+    var N = state.trainIdx.length;
+    state.idf = state.vocab.map(function(t){ return Math.log((1+N)/(1+df[t])) + 1; });
+    state.Xtr = docs.map(function(toks){ return vectorise(toks); });
+    state.ytr = state.trainIdx.map(function(i){ return CORPUS[i].y; });
+    state.Xte = state.testIdx.map(function(i){ return vectorise(tokenize(CORPUS[i].t)); });
+    state.yte = state.testIdx.map(function(i){ return CORPUS[i].y; });
+  }
+
+  function vectorise(toks){
+    var v = new Float64Array(state.vocab.length), tf = {};
+    toks.forEach(function(t){ if(state.index[t] !== undefined) tf[t] = (tf[t]||0)+1; });
+    var norm = 0;
+    Object.keys(tf).forEach(function(t){
+      var i = state.index[t];
+      var val = (1 + Math.log(tf[t])) * state.idf[i];
+      v[i] = val; norm += val*val;
+    });
+    norm = Math.sqrt(norm) || 1;
+    for(var i=0;i<v.length;i++) v[i] = v[i]/norm;
+    return v;
+  }
+
+  function train(){
+    var V = state.vocab.length, n = state.Xtr.length;
+    var w = new Float64Array(V), b = 0, losses = [];
+    var lr = state.lr, l2 = state.l2, iters = state.iters;
+    for(var it=0; it<iters; it++){
+      var gw = new Float64Array(V), gb = 0, loss = 0;
+      for(var k=0;k<n;k++){
+        var x = state.Xtr[k], y = state.ytr[k], z = b;
+        for(var i=0;i<V;i++) if(x[i] !== 0) z += w[i]*x[i];
+        var p = sigmoid(z);
+        var err = p - y;
+        loss += -(y*Math.log(Math.max(p,1e-12)) + (1-y)*Math.log(Math.max(1-p,1e-12)));
+        gb += err;
+        for(i=0;i<V;i++) if(x[i] !== 0) gw[i] += err*x[i];
+      }
+      var reg = 0;
+      for(i=0;i<V;i++){ gw[i] = gw[i]/n + l2*w[i]; w[i] -= lr*gw[i]; reg += w[i]*w[i]; }
+      b -= lr*(gb/n);
+      loss = loss/n + 0.5*l2*reg;
+      losses.push(loss);
+    }
+    state.w = w; state.b = b; state.loss = losses; state.trained = true;
+    state.testP = state.Xte.map(function(x){
+      var z = b;
+      for(var i=0;i<V;i++) if(x[i] !== 0) z += w[i]*x[i];
+      return sigmoid(z);
+    });
+  }
+
+  function evaluate(thr){
+    var tp=0, fp=0, tn=0, fn=0;
+    for(var k=0;k<state.testP.length;k++){
+      var p = state.testP[k], y = state.yte[k], pred = p >= thr ? 1 : 0;
+      if(pred === 1 && y === 1) tp++;
+      else if(pred === 1 && y === 0) fp++;
+      else if(pred === 0 && y === 0) tn++;
+      else fn++;
+    }
+    var acc = (tp+tn)/((tp+fp+tn+fn) || 1);
+    var prec = (tp+fp) ? tp/(tp+fp) : 0;
+    var rec = (tp+fn) ? tp/(tp+fn) : 0;
+    var f1 = (prec+rec) ? 2*prec*rec/(prec+rec) : 0;
+    return {tp:tp, fp:fp, tn:tn, fn:fn, acc:acc, prec:prec, rec:rec, f1:f1};
+  }
+
+  function predict(text){
+    var x = vectorise(tokenize(text)), z = state.b;
+    for(var i=0;i<x.length;i++) if(x[i] !== 0) z += state.w[i]*x[i];
+    return { p: sigmoid(z), x: x, z: z };
+  }
+
+  /* ---------- formatting ---------- */
+  function pct(x){ return (x*100).toFixed(1) + '%'; }
+  function f3(x){ return Number(x).toFixed(3); }
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
+
+  /* ---------- corpus panels ---------- */
+  var MARKERS = [
+    ['asks for a fee or deposit', /\b(fee|fees|deposit|upfront|registration|activation|processing|purchase|buy)\b/i],
+    ['moves to Telegram or WhatsApp', /\b(telegram|whatsapp)\b/i],
+    ['asks for bank details', /\b(bank|account number|card|passport|id)\b/i],
+    ['no experience needed', /\b(no experience|no interview|no skills|no qualifications)\b/i],
+    ['urgency', /\b(urgent|immediately|today|now|expires|final notice)\b/i],
+    ['free email address', /\b(gmail|yahoo|outlook)\b/i],
+    ['states a salary or hourly pay', /\b(salary|per hour|per week|pro rata|scale)\b/i],
+    ['names an interview stage', /\binterview|interviews\b/i],
+    ['apply through a company channel', /\b(careers site|careers page|website|portal|jobs site|vacancies)\b/i]
+  ];
+
+  function renderPatterns(){
+    var host = document.getElementById('patterns');
+    var scam = CORPUS.filter(function(d){ return d.y === 1; });
+    var legit = CORPUS.filter(function(d){ return d.y === 0; });
+    document.getElementById('corpusCount').textContent = CORPUS.length + ' postings';
+    host.innerHTML = '<div class="legend"><span><i class="sc"></i>share of scam postings</span><span><i class="lg"></i>share of genuine postings</span></div>' + MARKERS.map(function(m){
+      var sc = scam.filter(function(d){ return m[1].test(d.t); }).length;
+      var lg = legit.filter(function(d){ return m[1].test(d.t); }).length;
+      var scw = Math.round(sc/scam.length*100), lgw = Math.round(lg/legit.length*100);
+      return '<div class="prow"><span class="pname">'+esc(m[0])+'</span>'+
+        '<span class="pval">'+scw+'% / '+lgw+'%</span>'+
+        '<span class="pbar" style="grid-column:1/-1">'+
+          '<i class="sc" style="width:'+scw+'%"></i><i class="lg" style="width:'+lgw+'%"></i>'+
+        '</span></div>';
+    }).join('');
+  }
+
+  function renderPair(){
+    var scam = CORPUS.filter(function(d){ return d.y === 1; })[0];
+    var legit = CORPUS.filter(function(d){ return d.y === 0; })[0];
+    document.getElementById('pair').innerHTML =
+      '<article><span class="cls sc">labelled scam</span><p>'+esc(scam.t)+'</p></article>'+
+      '<article><span class="cls lg">labelled genuine</span><p>'+esc(legit.t)+'</p></article>';
+    document.getElementById('pairNote').textContent =
+      'Red bars are the share of the 40 scam postings matching each pattern; cyan bars are the share of the 40 genuine ones. The two rows that separate the classes cleanly are the ones the model leans on.';
+  }
+
+  /* ---------- loss chart ---------- */
+  function drawLoss(){
+    var cv = document.getElementById('loss');
+    var ctx = cv.getContext('2d');
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    var padL = 42, padR = 10, padT = 12, padB = 26;
+    var plotW = w - padL - padR, plotH = h - padT - padB;
+    var L = state.loss;
+    if(!L.length) return;
+    var max = Math.max.apply(null, L), min = Math.min.apply(null, L);
+    var hi = Math.ceil(max*10)/10, lo = Math.floor(min*100)/100;
+    if(hi === lo) hi = lo + 0.1;
+    ctx.strokeStyle = 'rgba(15,18,20,.12)'; ctx.lineWidth = 1;
+    ctx.font = '10px "DM Mono", monospace'; ctx.fillStyle = '#6b7276';
+    for(var g=0; g<=4; g++){
+      var y = padT + plotH*(g/4);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w-padR, y); ctx.stroke();
+      var val = hi - (hi-lo)*(g/4);
+      ctx.fillText(val.toFixed(3), 4, y+3);
+    }
+    var step = Math.max(1, Math.floor(L.length/240));
+    ctx.beginPath();
+    for(var i=0;i<L.length;i+=step){
+      var x = padL + plotW*(i/(L.length-1));
+      var yy = padT + plotH*(1 - (L[i]-lo)/(hi-lo));
+      if(i === 0) ctx.moveTo(x,yy); else ctx.lineTo(x,yy);
+    }
+    ctx.strokeStyle = '#e2452b'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.lineTo(padL+plotW, padT+plotH); ctx.lineTo(padL, padT+plotH); ctx.closePath();
+    var grad = ctx.createLinearGradient(0,padT,0,padT+plotH);
+    grad.addColorStop(0,'rgba(226,69,43,.18)'); grad.addColorStop(1,'rgba(226,69,43,0)');
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.fillStyle = '#6b7276';
+    ctx.fillText('iteration 0', padL, h-8);
+    var lab = 'iteration ' + (L.length-1);
+    ctx.fillText(lab, w-padR-ctx.measureText(lab).width, h-8);
+    document.getElementById('lossLabel').textContent = 'final ' + f3(L[L.length-1]);
+    document.getElementById('lossFoot').textContent = 'lowest ' + f3(min) + ' at iteration ' + L.indexOf(min) +
+      ' · ' + state.vocab.length + ' features · ' + state.trainIdx.length + ' training postings';
+  }
+
+  /* ---------- facts ---------- */
+  function renderTrainFacts(){
+    var L = state.loss;
+    var facts = [
+      ['training postings', state.trainIdx.length],
+      ['held out', state.testIdx.length],
+      ['features', state.vocab.length],
+      ['iterations', state.iters],
+      ['first loss', f3(L[0])],
+      ['last loss', f3(L[L.length-1])]
+    ];
+    document.getElementById('trainFacts').innerHTML = facts.map(function(f){
+      return '<div><dt>'+f[0]+'</dt><dd>'+f[1]+'</dd></div>';
+    }).join('');
+  }
+
+  /* ---------- evaluation ---------- */
+  function renderEval(){
+    var thr = state.threshold;
+    var m = evaluate(thr);
+    document.getElementById('thrLabel').textContent = thr.toFixed(2);
+    document.getElementById('matrix').innerHTML =
+      '<div class="cell hdr"></div><div class="cell hdr">called scam</div><div class="cell hdr">called genuine</div>'+
+      '<div class="cell hdr">is scam</div><div class="cell hit"><div class="num2">'+m.tp+'</div><div class="hdr">true positive</div></div><div class="cell miss"><div class="num2">'+m.fn+'</div><div class="hdr">missed</div></div>'+
+      '<div class="cell hdr">is genuine</div><div class="cell miss"><div class="num2">'+m.fp+'</div><div class="hdr">false alarm</div></div><div class="cell hit"><div class="num2">'+m.tn+'</div><div class="hdr">true negative</div></div>';
+    document.getElementById('matrixNote').textContent =
+      'At ' + thr.toFixed(2) + ', of ' + (m.tp+m.fn) + ' real scams it catches ' + m.tp +
+      ', and of ' + (m.fp+m.tn) + ' genuine postings it clears ' + m.tn + '.';
+    var facts = [
+      ['accuracy', pct(m.acc)],
+      ['precision', pct(m.prec)],
+      ['recall', pct(m.rec)],
+      ['F1', f3(m.f1)],
+      ['scams caught', m.tp + ' / ' + (m.tp+m.fn)],
+      ['false alarms', m.fp + ' / ' + (m.fp+m.tn)]
+    ];
+    document.getElementById('evalFacts').innerHTML = facts.map(function(f){
+      return '<div><dt>'+f[0]+'</dt><dd>'+f[1]+'</dd></div>';
+    }).join('');
+    var sep = document.getElementById('sepNote');
+    if(sep){
+      if(m.acc === 1 && m.fp === 0 && m.fn === 0){
+        sep.textContent = 'A perfect score here measures the corpus, not the model. The two classes were written with deliberately different vocabularies, so a bag of words can separate them completely. The same model on real postings would not score 100%, and nothing on this page pretends it would.';
+      } else if(m.acc >= 0.95){
+        sep.textContent = 'This corpus is easy by construction: the two classes use different vocabularies on purpose, so scores near the ceiling say more about the corpus than about the method.';
+      } else {
+        sep.textContent = 'The classes overlap enough that the model makes mistakes, which is the more realistic picture: real postings mix genuine and suspicious language in the same paragraph.';
+      }
+    }
+    drawCalib(m);
+  }
+
+  function drawCalib(m){
+    var cv = document.getElementById('calib');
+    var ctx = cv.getContext('2d');
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    var padL = 6, padB = 16, padT = 6;
+    var plotW = w - padL - 6, plotH = h - padT - padB;
+    ctx.strokeStyle = 'rgba(15,18,20,.2)'; ctx.beginPath();
+    ctx.moveTo(padL, padT+plotH); ctx.lineTo(padL+plotW, padT);
+    ctx.stroke();
+    var bins = 5, counts = [], sums = [], hits = [];
+    for(var b=0;b<bins;b++){ counts.push(0); sums.push(0); hits.push(0); }
+    for(var k=0;k<state.testP.length;k++){
+      var p = state.testP[k];
+      var b = Math.min(bins-1, Math.floor(p*bins));
+      counts[b]++; sums[b] += p; hits[b] += state.yte[k];
+    }
+    var pts = [];
+    for(b=0;b<bins;b++){
+      if(!counts[b]) continue;
+      var pred = sums[b]/counts[b], obs = hits[b]/counts[b];
+      var x = padL + plotW*pred, y = padT + plotH*(1-obs);
+      pts.push([x,y,counts[b],pred,obs]);
+    }
+    pts.forEach(function(pt){
+      ctx.beginPath(); ctx.arc(pt[0], pt[1], 3 + Math.min(6, pt[2]), 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(226,69,43,.75)'; ctx.fill();
+      ctx.strokeStyle = '#0f1214'; ctx.lineWidth = 1; ctx.stroke();
+    });
+    ctx.font = '9px "DM Mono", monospace'; ctx.fillStyle = '#6b7276';
+    ctx.fillText('predicted 0', padL, h-4);
+    var t = 'predicted 1'; ctx.fillText(t, padL+plotW-ctx.measureText(t).width, h-4);
+    var worst = null;
+    pts.forEach(function(pt){ var d = Math.abs(pt[3]-pt[4]); if(!worst || d > worst[0]) worst = [d, pt]; });
+    document.getElementById('calibNote').textContent = worst
+      ? 'Each dot is a band of predictions: the x axis is the probability the model gave, the y axis is how many of those postings really were scams. The largest gap is ' +
+        Math.round(worst[0]*100) + ' points, in the band around ' + worst[1][3].toFixed(2) + '. With only ' + state.testP.length + ' held-out postings, bands are small and the dots are noisy.'
+      : '';
+  }
+
+  /* ---------- checker ---------- */
+  function analyse(){
+    var text = document.getElementById('input').value.trim();
+    var verdictEl = document.getElementById('verdict');
+    var contribs = document.getElementById('contribs');
+    if(!text){
+      verdictEl.textContent = 'Paste a posting first.';
+      return;
+    }
+    var r = predict(text);
+    var thr = state.threshold;
+    var flagged = r.p >= thr;
+    document.getElementById('probLabel').textContent = pct(r.p);
+    document.getElementById('gaugeFill').style.width = Math.round(r.p*100) + '%';
+    document.getElementById('gaugeThr').style.left = (thr*100) + '%';
+    verdictEl.textContent = flagged
+      ? 'Flagged: ' + pct(r.p) + ' probability of a scam, at a threshold of ' + thr.toFixed(2) + '.'
+      : 'Cleared: ' + pct(r.p) + ' probability of a scam, at a threshold of ' + thr.toFixed(2) + '.';
+    verdictEl.style.color = flagged ? '#b02c15' : '#1f7477';
+    var terms = [];
+    for(var i=0;i<r.x.length;i++){
+      if(r.x[i] !== 0) terms.push([state.vocab[i], state.w[i]*r.x[i]]);
+    }
+    terms.sort(function(a,b){ return Math.abs(b[1]) - Math.abs(a[1]); });
+    var top = terms.slice(0, 8);
+    var maxAbs = top.length ? Math.max.apply(null, top.map(function(t){ return Math.abs(t[1]); })) : 1;
+    contribs.innerHTML = top.length ? top.map(function(t){
+      var w = Math.abs(t[1])/maxAbs*50;
+      var pos = t[1] >= 0;
+      var left = pos ? 50 : 50 - w;
+      return '<div class="crow"><span>'+esc(t[0])+'</span>'+
+        '<span class="cbar"><i class="'+(pos?'':'neg')+'" style="left:'+left+'%;width:'+w+'%"></i></span>'+
+        '<span class="cw">'+(t[1]>=0?'+':'')+t[1].toFixed(3)+'</span></div>';
+    }).join('') : '<p class="muted">None of these words are in the vocabulary the model was trained on, so the verdict is the bias alone.</p>';
+  }
+
+  /* ---------- hero: redaction field and the scan ---------- */
+  function field(){
+    var cv = document.getElementById('field');
+    if(!cv) return;
+    var ctx = cv.getContext('2d');
+    var w = 0, h = 0, dpr = 1, raf = 0, visible = true, t0 = performance.now();
+    var bars = [];
+    function seed(){
+      bars = [];
+      var n = w < 520 ? 26 : 44;
+      for(var i=0;i<n;i++){
+        bars.push({
+          x: Math.random()*w,
+          y: Math.random()*h,
+          len: 30 + Math.random()*140,
+          th: 3 + Math.random()*7,
+          speed: (0.08 + Math.random()*0.34) * (Math.random() < 0.5 ? -1 : 1),
+          depth: Math.random(),
+          tone: Math.random() < 0.14 ? 'red' : 'bone'
+        });
+      }
+    }
+    function size(){
+      var r = cv.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = Math.max(1, Math.round(r.width)); h = Math.max(1, Math.round(r.height));
+      cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr);
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      seed();
+    }
+    function draw(){
+      if(!visible) return;
+      var t = (performance.now() - t0)/1000;
+      ctx.clearRect(0,0,w,h);
+      bars.forEach(function(b){
+        b.x += b.speed;
+        if(b.x > w + b.len) b.x = -b.len;
+        if(b.x < -b.len) b.x = w + b.len;
+        ctx.globalAlpha = 0.10 + b.depth*0.16;
+        ctx.fillStyle = b.tone === 'red' ? '#e2452b' : '#efe9dd';
+        ctx.fillRect(b.x, b.y, b.len, b.th);
+      });
+      // one slow scan column crossing the field
+      var period = 9;
+      var px = ((t % period)/period) * (w + 120) - 60;
+      var g = ctx.createLinearGradient(px-60, 0, px+60, 0);
+      g.addColorStop(0,'rgba(226,69,43,0)');
+      g.addColorStop(.5,'rgba(226,69,43,.16)');
+      g.addColorStop(1,'rgba(226,69,43,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(px-60, 0, 120, h);
+      ctx.strokeStyle = 'rgba(226,69,43,.35)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+      raf = window.requestAnimationFrame(draw);
+    }
+    function start(){ window.cancelAnimationFrame(raf); draw(); }
+    size(); start();
+    window.addEventListener('resize', function(){ size(); });
+    if('IntersectionObserver' in window){
+      new IntersectionObserver(function(en){
+        visible = en[0].isIntersecting;
+        if(visible) start(); else window.cancelAnimationFrame(raf);
+      }, {threshold:0.01}).observe(cv);
+    }
+    document.addEventListener('visibilitychange', function(){
+      if(document.hidden) window.cancelAnimationFrame(raf); else if(visible) start();
+    });
+  }
+
+  function scan(){
+    var strip = document.getElementById('strip');
+    var beam = document.getElementById('beam');
+    var posts = Array.prototype.slice.call(document.querySelectorAll('.post'));
+    var done = false, timers = [];
+    function finish(){
+      if(done) return;
+      done = true;
+      timers.forEach(window.clearTimeout);
+      posts.forEach(function(p){ p.classList.add('scanned'); });
+      if(beam){ beam.classList.remove('on'); beam.style.opacity = 0; }
+    }
+    var skip = document.getElementById('skipScan');
+    if(skip) skip.addEventListener('click', finish);
+    if(!strip || !beam || !posts.length) return;
+
+    function run(){
+      var sr = strip.getBoundingClientRect();
+      var vertical = sr.height > sr.width * 0.9;
+      beam.style.opacity = 1;
+      beam.classList.add('on');
+      if(vertical){ beam.style.width = '100%'; beam.style.height = '2px'; beam.style.left = '0'; }
+      else { beam.style.height = '100%'; beam.style.width = '2px'; beam.style.top = '0'; }
+      var i = 0;
+      function step(){
+        if(done) return;
+        if(i >= posts.length){ finish(); return; }
+        var p = posts[i], pr = p.getBoundingClientRect();
+        if(vertical){
+          beam.style.top = (pr.top - sr.top + pr.height/2) + 'px';
+        } else {
+          beam.style.left = (pr.left - sr.left + pr.width/2) + 'px';
+        }
+        var delay = 420;
+        timers.push(window.setTimeout(function(){
+          p.classList.add('scanned');
+          i++;
+          step();
+        }, delay));
+      }
+      step();
+      timers.push(window.setTimeout(finish, 3400));
+    }
+    timers.push(window.setTimeout(run, 260));
+  }
+
+  /* ---------- wiring ---------- */
+  function runAll(){
+    buildSplit();
+    buildVocab();
+    train();
+    drawLoss();
+    renderTrainFacts();
+    renderEval();
+    if(document.getElementById('input').value.trim()) analyse();
+  }
+
+  function bind(){
+    var lrEl = document.getElementById('lr'), l2El = document.getElementById('l2'), itEl = document.getElementById('iters');
+    lrEl.addEventListener('input', function(){
+      state.lr = Number(lrEl.value);
+      document.getElementById('lrOut').textContent = state.lr.toFixed(2);
+    });
+    l2El.addEventListener('input', function(){
+      state.l2 = Number(l2El.value);
+      document.getElementById('l2Out').textContent = state.l2.toFixed(4);
+    });
+    itEl.addEventListener('input', function(){
+      state.iters = Number(itEl.value);
+      document.getElementById('itOut').textContent = state.iters;
+    });
+    document.getElementById('trainBtn').addEventListener('click', function(){
+      runAll();
+      document.getElementById('lossLabel').textContent = 'final ' + f3(state.loss[state.loss.length-1]);
+    });
+    document.getElementById('thr').addEventListener('input', function(e){
+      state.threshold = Number(e.target.value);
+      renderEval();
+      if(document.getElementById('input').value.trim()) analyse();
+    });
+    document.getElementById('checkBtn').addEventListener('click', analyse);
+    document.getElementById('clearBtn').addEventListener('click', function(){
+      document.getElementById('input').value = '';
+      document.getElementById('verdict').textContent = 'Nothing analysed yet.';
+      document.getElementById('verdict').style.color = '';
+      document.getElementById('probLabel').textContent = '—';
+      document.getElementById('gaugeFill').style.width = '0%';
+      document.getElementById('contribs').innerHTML = '<p class="muted">The contribution of each term appears here after a run.</p>';
+    });
+    document.getElementById('sampleBtn').addEventListener('click', function(){
+      var scam = CORPUS.filter(function(d){ return d.y === 1; });
+      var pick = scam[Math.floor(Math.random()*scam.length)];
+      document.getElementById('input').value = pick.t;
+      analyse();
+    });
+    document.getElementById('input').addEventListener('keydown', function(e){
+      if((e.metaKey || e.ctrlKey) && e.key === 'Enter') analyse();
+    });
+    window.addEventListener('resize', function(){
+      if(state.trained){ drawLoss(); renderEval(); }
+    });
+  }
+
+  /* ---------- boot ---------- */
+  renderPatterns();
+  renderPair();
+  bind();
+  runAll();
+  field();
+  scan();
+  console.log('REDFLAG ready — corpus', CORPUS.length, 'features', state.vocab.length);
+})();
+
+</script>
+</body>
+</html>
